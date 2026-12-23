@@ -3,6 +3,7 @@ const Document = require("../models/document");
 const Chunk = require("../models/chunk");
 const { embedTexts } = require("../utils/embed");
 const { topK } = require("../utils/retrieve");
+const { generateWithRetry } = require("../utils/generateWithRetry");
 
 const TOP_K = 5;
 const HISTORY_LIMIT = 6; // last 6 messages keep the prompt small
@@ -34,10 +35,10 @@ const chatWithDocument = async (req, res) => {
     // 1. Embed the question
     const [queryVector] = await embedTexts([question], "RETRIEVAL_QUERY");
 
-    // 2. Find the most similar chunks of this document
-    const chunks = await Chunk.find({ documentId: doc._id }).select("text page index embedding").lean();
+    // 2. Find the most similar chunks of this document.
     // Short documents (like a resume): send everything. Longer ones: send the best matches.
-const best = chunks.length <= 12 ? topK(queryVector, chunks, chunks.length) : topK(queryVector, chunks, TOP_K);
+    const chunks = await Chunk.find({ documentId: doc._id }).select("text page index embedding").lean();
+    const best = chunks.length <= 12 ? topK(queryVector, chunks, chunks.length) : topK(queryVector, chunks, TOP_K);
 
     // 3. Build the prompt: numbered context + question
     const context = best
@@ -53,16 +54,25 @@ const best = chunks.length <= 12 ? topK(queryVector, chunks, chunks.length) : to
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_KEY });
 
-    const response = await ai.models.generateContent({
-      model: process.env.CHAT_MODEL || "gemini-2.5-flash",
-      contents: [...pastMessages, { role: "user", parts: [{ text: prompt }] }],
-      config: { systemInstruction: buildSystemInstruction(doc.filename) },
-    });
+    // Main model first, then the fallbacks if Google is busy or over quota
+    const models = [
+      process.env.CHAT_MODEL || "gemini-flash-lite-latest",
+      ...(process.env.CHAT_FALLBACK_MODELS || "gemini-flash-latest").split(",").map((m) => m.trim()),
+    ];
+
+    const response = await generateWithRetry(
+      ai,
+      {
+        contents: [...pastMessages, { role: "user", parts: [{ text: prompt }] }],
+        config: { systemInstruction: buildSystemInstruction(doc.filename) },
+      },
+      models
+    );
 
     const aiText = response.text;
 
-const finishReason = response?.candidates?.[0]?.finishReason;
-if (finishReason && finishReason !== "STOP") console.log("AI finishReason:", finishReason);
+    const finishReason = response?.candidates?.[0]?.finishReason;
+    if (finishReason && finishReason !== "STOP") console.log("AI finishReason:", finishReason);
 
     return res.status(200).json({
       message: aiText || "No response from AI",
@@ -75,7 +85,11 @@ if (finishReason && finishReason !== "STOP") console.log("AI finishReason:", fin
     });
   } catch (err) {
     console.error("Chat error:", err);
-    return res.status(500).json({ message: "Internal server error", error: err.message });
+
+    if (err.status === 503 || err.status === 429) {
+      return res.status(503).json({ message: "The AI is busy right now. Please try again in a moment." });
+    }
+    return res.status(500).json({ message: "Something went wrong while answering. Please try again." });
   }
 };
 
