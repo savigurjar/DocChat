@@ -4,13 +4,13 @@ Chat with your documents. Upload a PDF, Word or text file, ask questions in plai
 
 It also has a **job match** tool: paste a job description and compare it with your resume to see which keywords you cover, which are missing, and how to reword your bullet points.
 
-> Live demo: _coming soon_
+<!-- > Live demo: _coming soon_
 
 ## Screenshots
 
 ![Chat with page-level sources](docs/chat.png)
 
-![Job match](docs/job-match.png)
+![Job match](docs/job-match.png) -->
 
 ## Features
 

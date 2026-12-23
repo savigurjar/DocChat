@@ -1,5 +1,6 @@
+
 import { useEffect } from "react";
-import { Routes, Route, Navigate, Outlet } from "react-router";
+import { Routes, Route, Navigate, Outlet, useLocation } from "react-router";
 import { useDispatch, useSelector } from "react-redux";
 import { FileText, Loader2 } from "lucide-react";
 import { checkAuth } from "./features/authSlice";
@@ -26,14 +27,12 @@ function Splash() {
   );
 }
 
-// Pages that need a logged-in user
 function RequireAuth() {
   const { isAuthenticated, checking } = useSelector((state) => state.auth);
   if (checking) return <Splash />;
   return isAuthenticated ? <Outlet /> : <Navigate to="/login" replace />;
 }
 
-// Login and signup: logged-in users go straight to the chat
 function GuestOnly() {
   const { isAuthenticated, checking } = useSelector((state) => state.auth);
   if (checking) return <Splash />;
@@ -42,6 +41,7 @@ function GuestOnly() {
 
 function App() {
   const dispatch = useDispatch();
+  const location = useLocation();
 
   useEffect(() => {
     dispatch(checkAuth());
@@ -49,7 +49,9 @@ function App() {
 
   return (
     <>
-      <Navbar />
+      {/* Hide the global navbar on the landing page */}
+      {location.pathname !== "/" && <Navbar />}
+
       <Routes>
         <Route path="/" element={<Landing />} />
 
