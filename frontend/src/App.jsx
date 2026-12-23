@@ -1,90 +1,63 @@
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
-import axiosClient from "./utils/axiosClient";
+import { useEffect } from "react";
+import { Routes, Route, Navigate, Outlet } from "react-router";
+import { useDispatch, useSelector } from "react-redux";
+import { Loader2 } from "lucide-react";
+import { checkAuth } from "./features/authSlice";
+import Navbar from "./Components/Navbar";
+import Landing from "./pages/Landing";
+import Auth from "./pages/Auth";
 import DocChat from "./pages/DocChat";
+import JobMatch from "./pages/JobMatch";
 
-function AuthForm({ onDone }) {
-  const [mode, setMode] = useState("login");
-  const [error, setError] = useState("");
-  const { register, handleSubmit } = useForm();
-
-  const onSubmit = async (data) => {
-    setError("");
-    try {
-      const url = mode === "login" ? "/user/login" : "/user/register";
-      const response = await axiosClient.post(url, data);
-      onDone(response.data.user);
-    } catch (err) {
-      setError(err.response?.data?.message || "Something went wrong. Please try again.");
-    }
-  };
-
+function Splash() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-white text-black dark:bg-black dark:text-white">
-      <form
-        onSubmit={handleSubmit(onSubmit)}
-        className="w-full max-w-sm space-y-3 rounded-2xl border border-gray-200 dark:border-white/10 p-6"
-      >
-        <h1 className="text-2xl font-extrabold">{mode === "login" ? "Log in" : "Create account"}</h1>
-
-        {mode === "register" && (
-          <input
-            {...register("firstName", { required: true })}
-            placeholder="First name"
-            className="w-full rounded-xl border border-gray-300 bg-transparent px-4 py-2 dark:border-white/20"
-          />
-        )}
-        <input
-          {...register("emailId", { required: true })}
-          type="email"
-          placeholder="Email"
-          className="w-full rounded-xl border border-gray-300 bg-transparent px-4 py-2 dark:border-white/20"
-        />
-        <input
-          {...register("password", { required: true })}
-          type="password"
-          placeholder="Password"
-          className="w-full rounded-xl border border-gray-300 bg-transparent px-4 py-2 dark:border-white/20"
-        />
-
-        {error && <p className="text-sm text-red-500">{error}</p>}
-        {mode === "register" && (
-          <p className="text-xs text-gray-500 dark:text-white/50">
-            Password needs 8+ characters with upper and lower case, a number and a symbol.
-          </p>
-        )}
-
-        <button className="w-full rounded-xl bg-emerald-500 px-4 py-2 font-semibold text-black hover:bg-emerald-400">
-          {mode === "login" ? "Log in" : "Sign up"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMode(mode === "login" ? "register" : "login")}
-          className="w-full text-sm text-gray-500 hover:underline dark:text-white/60"
-        >
-          {mode === "login" ? "New here? Create an account" : "Already have an account? Log in"}
-        </button>
-      </form>
+    <div className="flex h-[calc(100vh-4rem)] items-center justify-center bg-white text-black dark:bg-black dark:text-white">
+      <Loader2 className="animate-spin" />
     </div>
   );
 }
 
+// Pages that need a logged-in user
+function RequireAuth() {
+  const { isAuthenticated, checking } = useSelector((state) => state.auth);
+  if (checking) return <Splash />;
+  return isAuthenticated ? <Outlet /> : <Navigate to="/login" replace />;
+}
+
+// Login and signup: logged-in users go straight to the chat
+function GuestOnly() {
+  const { isAuthenticated, checking } = useSelector((state) => state.auth);
+  if (checking) return <Splash />;
+  return isAuthenticated ? <Navigate to="/chat" replace /> : <Outlet />;
+}
+
 function App() {
-  const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(true);
+  const dispatch = useDispatch();
 
   useEffect(() => {
-    axiosClient
-      .get("/user/check")
-      .then((res) => setUser(res.data.user))
-      .catch(() => setUser(null))
-      .finally(() => setChecking(false));
-  }, []);
+    dispatch(checkAuth());
+  }, [dispatch]);
 
-  if (checking) return null;
-  if (!user) return <AuthForm onDone={setUser} />;
-  return <DocChat />;
+  return (
+    <>
+      <Navbar />
+      <Routes>
+        <Route path="/" element={<Landing />} />
+
+        <Route element={<GuestOnly />}>
+          <Route path="/login" element={<Auth mode="login" />} />
+          <Route path="/signup" element={<Auth mode="signup" />} />
+        </Route>
+
+        <Route element={<RequireAuth />}>
+          <Route path="/chat" element={<DocChat />} />
+          <Route path="/job-match" element={<JobMatch />} />
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
+  );
 }
 
 export default App;

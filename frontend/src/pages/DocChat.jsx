@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { Send, Upload, FileText, Trash2, Loader2, ChevronDown } from "lucide-react";
 import axiosClient from "../utils/axiosClient";
+import ReactMarkdown from "react-markdown";
 
 const WELCOME = {
   role: "model",
@@ -35,6 +36,19 @@ function SourceList({ sources }) {
     </div>
   );
 }
+
+const markdownComponents = {
+  h1: ({ node, ...props }) => <h3 className="mt-3 mb-1 text-base font-bold" {...props} />,
+  h2: ({ node, ...props }) => <h3 className="mt-3 mb-1 text-base font-bold" {...props} />,
+  h3: ({ node, ...props }) => <h4 className="mt-3 mb-1 font-bold" {...props} />,
+  p: ({ node, ...props }) => <p className="my-2" {...props} />,
+  ul: ({ node, ...props }) => <ul className="my-2 ml-5 list-disc space-y-1" {...props} />,
+  ol: ({ node, ...props }) => <ol className="my-2 ml-5 list-decimal space-y-1" {...props} />,
+  hr: () => <hr className="my-3 border-gray-300 dark:border-white/20" />,
+  code: ({ node, ...props }) => (
+    <code className="rounded bg-black/10 px-1 py-0.5 dark:bg-white/10" {...props} />
+  ),
+};
 
 function DocChat() {
   const [documents, setDocuments] = useState([]);
@@ -211,14 +225,18 @@ function DocChat() {
           <div className="flex-1 space-y-4 overflow-y-auto p-6">
             {messages.map((m, i) => (
               <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div
-                  className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${
+                                <div
+                  className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${
                     m.role === "user"
-                      ? "bg-emerald-500 text-black"
+                      ? "whitespace-pre-wrap bg-emerald-500 text-black"
                       : "bg-gray-100 dark:bg-white/10"
                   }`}
                 >
-                  {m.parts[0].text}
+                  {m.role === "model" ? (
+                    <ReactMarkdown components={markdownComponents}>{m.parts[0].text}</ReactMarkdown>
+                  ) : (
+                    m.parts[0].text
+                  )}
                   {m.role === "model" && <SourceList sources={m.sources} />}
                 </div>
               </div>
