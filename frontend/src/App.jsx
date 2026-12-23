@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Routes, Route, Navigate, Outlet } from "react-router";
 import { useDispatch, useSelector } from "react-redux";
-import { Loader2 } from "lucide-react";
+import { FileText, Loader2 } from "lucide-react";
 import { checkAuth } from "./features/authSlice";
 import Navbar from "./Components/Navbar";
 import Landing from "./pages/Landing";
@@ -11,8 +11,17 @@ import JobMatch from "./pages/JobMatch";
 
 function Splash() {
   return (
-    <div className="flex h-[calc(100vh-4rem)] items-center justify-center bg-white text-black dark:bg-black dark:text-white">
-      <Loader2 className="animate-spin" />
+    <div
+      role="status"
+      className="flex h-[calc(100vh-4rem)] flex-col items-center justify-center gap-4 bg-white text-black dark:bg-black dark:text-white"
+    >
+      <span className="grid size-14 place-items-center rounded-2xl bg-emerald-500 text-black shadow-lg shadow-emerald-500/25">
+        <FileText size={28} />
+      </span>
+      <p className="flex items-center gap-2 text-sm text-gray-600 dark:text-white/70">
+        <Loader2 size={16} className="animate-spin text-emerald-500" />
+        Loading DocChat...
+      </p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useForm } from "react-hook-form";
-import { Send, Upload, FileText, Trash2, Loader2, ChevronDown } from "lucide-react";
+import { Send, Upload, FileText, Trash2, Loader2, ChevronDown, Plus } from "lucide-react";
 import axiosClient from "../utils/axiosClient";
 import ReactMarkdown from "react-markdown";
 
@@ -9,26 +9,43 @@ const WELCOME = {
   parts: [{ text: "Hi 👋 Ask me anything about this document. I'll answer from its content and show where I found it." }],
 };
 
+const SUGGESTIONS = ["Summarise this document", "What are the important dates?", "List the main points"];
+
+const focusRing =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500";
+
+function BotAvatar() {
+  return (
+    <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-emerald-500 text-black">
+      <FileText size={16} />
+    </span>
+  );
+}
+
 function SourceList({ sources }) {
   const [open, setOpen] = useState(false);
   if (!sources?.length) return null;
 
   return (
-    <div className="mt-2 text-xs">
+    <div className="mt-3 text-xs">
       <button
+        type="button"
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1 text-gray-500 dark:text-white/60 hover:underline"
+        aria-expanded={open}
+        className={`flex items-center gap-1 rounded-full bg-emerald-500/15 px-3 py-1 font-semibold text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300 ${focusRing}`}
       >
-        {sources.length} sources
-        <ChevronDown size={14} className={open ? "rotate-180" : ""} />
+        {sources.length} {sources.length === 1 ? "source" : "sources"}
+        <ChevronDown size={14} className={`transition ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
         <div className="mt-2 space-y-2">
           {sources.map((s) => (
-            <div key={s.id} className="rounded-lg border border-gray-200 dark:border-white/10 p-2">
-              <p className="font-semibold">[{s.id}] Page {s.page}</p>
-              <p className="text-gray-600 dark:text-white/70">{s.text}</p>
+            <div key={s.id} className="rounded-r-lg border-l-2 border-emerald-500 bg-white p-3 dark:bg-black/40">
+              <p className="font-semibold">
+                [{s.id}] Page {s.page}
+              </p>
+              <p className="mt-1 text-gray-600 dark:text-white/70">{s.text}</p>
             </div>
           ))}
         </div>
@@ -59,6 +76,9 @@ function DocChat() {
   const [uploadError, setUploadError] = useState("");
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
+  const selectedIdRef = useRef(null);
+  // Changes whenever the chat is reset, so late replies are ignored
+  const chatIdRef = useRef(0);
 
   const { register, handleSubmit, reset } = useForm();
 
@@ -80,8 +100,11 @@ function DocChat() {
   }, [messages, isTyping]);
 
   const selectDocument = (doc) => {
+    chatIdRef.current += 1;
+    selectedIdRef.current = doc?._id ?? null;
     setSelected(doc);
     setMessages([WELCOME]);
+    setIsTyping(false);
   };
 
   const handleUpload = async (e) => {
@@ -108,16 +131,16 @@ function DocChat() {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async ({ _id: id, filename }) => {
+    if (!window.confirm(`Delete ${filename}?`)) return;
+    setUploadError("");
+
     try {
       await axiosClient.delete(`/document/${id}`);
       setDocuments((prev) => prev.filter((d) => d._id !== id));
-      if (selected?._id === id) {
-        setSelected(null);
-        setMessages([WELCOME]);
-      }
+      if (selectedIdRef.current === id) selectDocument(null);
     } catch (err) {
-      console.error("Delete failed", err);
+      setUploadError(err.response?.data?.message || "Delete failed. Please try again.");
     }
   };
 
@@ -125,7 +148,8 @@ function DocChat() {
     if (!selected) return;
 
     const userMsg = { role: "user", parts: [{ text: data.message }] };
-    const history = messages.filter((m) => m !== WELCOME);
+    const history = messages.filter((m) => m !== WELCOME && !m.isError);
+    const chatId = chatIdRef.current;
 
     setMessages((prev) => [...prev, userMsg]);
     reset();
@@ -137,25 +161,27 @@ function DocChat() {
         history,
       });
 
+      if (chatId !== chatIdRef.current) return;
       setMessages((prev) => [
         ...prev,
         { role: "model", parts: [{ text: response.data.message }], sources: response.data.sources },
       ]);
     } catch (err) {
+      if (chatId !== chatIdRef.current) return;
       setMessages((prev) => [
         ...prev,
-        { role: "model", parts: [{ text: err.response?.data?.message || "Something went wrong. Please try again." }] },
+        { role: "model", isError: true, parts: [{ text: err.response?.data?.message || "Something went wrong. Please try again." }] },
       ]);
     } finally {
-      setIsTyping(false);
+      if (chatId === chatIdRef.current) setIsTyping(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-white text-black dark:bg-black dark:text-white">
-      <div className="max-w-6xl mx-auto p-4 grid gap-4 md:grid-cols-[280px_1fr] h-screen">
+    <div className="h-[calc(100dvh-4rem)] bg-white text-black dark:bg-black dark:text-white">
+      <div className="mx-auto grid h-full max-w-6xl grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-4 p-4 md:grid-cols-[280px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
         {/* Documents */}
-        <aside className="flex flex-col rounded-2xl border border-gray-200 dark:border-white/10 p-4 overflow-hidden">
+        <aside className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 p-3 dark:border-white/10 dark:bg-white/[0.03] md:p-4">
           <input
             ref={fileInputRef}
             type="file"
@@ -164,72 +190,97 @@ function DocChat() {
             className="hidden"
           />
           <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isUploading}
-            className="flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 font-semibold text-black hover:bg-emerald-400 disabled:opacity-60"
+            className={`flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-60 ${focusRing}`}
           >
             {isUploading ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />}
             {isUploading ? "Reading document..." : "Upload document"}
           </button>
-          {uploadError && <p className="mt-2 text-sm text-red-500">{uploadError}</p>}
-          <p className="mt-2 text-xs text-gray-500 dark:text-white/50">PDF, DOCX, TXT or MD, up to 10 MB</p>
+          {uploadError && (
+            <p role="alert" className="mt-2 text-sm text-red-500">
+              {uploadError}
+            </p>
+          )}
+          <p className="mt-2 text-center text-xs text-gray-500 dark:text-white/50">PDF, DOCX, TXT or MD, up to 10 MB</p>
 
-          <div className="mt-4 flex-1 space-y-2 overflow-y-auto">
+          <ul className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto">
             {documents.length === 0 && (
-              <p className="text-sm text-gray-500 dark:text-white/60">
+              <li className="rounded-xl border border-dashed border-gray-300 p-4 text-center text-sm text-gray-500 dark:border-white/20 dark:text-white/60">
                 No documents yet. Upload one to start asking questions.
-              </p>
+              </li>
             )}
 
             {documents.map((doc) => (
-              <div
+              <li
                 key={doc._id}
-                onClick={() => selectDocument(doc)}
-                className={`group flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm ${
+                className={`group flex items-center gap-1 rounded-xl border pr-2 text-sm transition ${
                   selected?._id === doc._id
                     ? "border-emerald-500 bg-emerald-500/10"
-                    : "border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-white/5"
+                    : "border-gray-200 bg-white hover:border-emerald-500/50 dark:border-white/10 dark:bg-black"
                 }`}
               >
-                <FileText size={16} className="shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{doc.filename}</p>
-                  <p className="text-xs text-gray-500 dark:text-white/50">
-                    {doc.pageCount} {doc.pageCount === 1 ? "page" : "pages"} · {doc.chunkCount} passages
-                  </p>
-                </div>
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDelete(doc._id);
-                  }}
+                  type="button"
+                  onClick={() => selected?._id !== doc._id && selectDocument(doc)}
+                  aria-current={selected?._id === doc._id}
+                  className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl p-3 text-left ${focusRing}`}
+                >
+                  <FileText size={16} className="shrink-0 text-emerald-500" />
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{doc.filename}</span>
+                    <span className="block text-xs text-gray-500 dark:text-white/50">
+                      {doc.pageCount} {doc.pageCount === 1 ? "page" : "pages"} · {doc.chunkCount} passages
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(doc)}
                   aria-label={`Delete ${doc.filename}`}
-                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-red-500"
+                  className={`rounded-lg p-1.5 text-gray-400 hover:bg-red-500/10 hover:text-red-500 focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 ${focusRing}`}
                 >
                   <Trash2 size={16} />
                 </button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </aside>
 
         {/* Chat */}
-        <main className="flex flex-col rounded-2xl border border-gray-200 dark:border-white/10 overflow-hidden">
-          <div className="border-b border-gray-200 dark:border-white/10 px-6 py-4">
-            <h2 className="text-lg font-extrabold">{selected ? selected.filename : "Chat with your documents"}</h2>
-            <p className="text-sm text-gray-500 dark:text-white/60">
-              {selected ? "Answers come only from this document." : "Select or upload a document to begin."}
-            </p>
+        <main className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-gray-200 dark:border-white/10">
+          <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-white/10 md:px-6">
+            <div className="min-w-0">
+              <h2 className="truncate font-extrabold md:text-lg">
+                {selected ? selected.filename : "Chat with your documents"}
+              </h2>
+              <p className="text-xs text-gray-500 dark:text-white/60 md:text-sm">
+                {selected ? "Answers come only from this document." : "Select or upload a document to begin."}
+              </p>
+            </div>
+            {selected && messages.length > 1 && (
+              <button
+                type="button"
+                onClick={() => selectDocument(selected)}
+                className={`flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50 dark:border-white/20 dark:hover:bg-white/10 ${focusRing}`}
+              >
+                <Plus size={16} /> New chat
+              </button>
+            )}
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto p-6">
+          <div aria-live="polite" className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 md:p-6">
             {messages.map((m, i) => (
-              <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                                <div
-                  className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${
+              <div key={i} className={`flex gap-3 ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                {m.role === "model" && <BotAvatar />}
+                <div
+                  className={`min-w-0 max-w-[85%] break-words rounded-2xl px-4 py-2 text-sm ${
                     m.role === "user"
-                      ? "whitespace-pre-wrap bg-emerald-500 text-black"
-                      : "bg-gray-100 dark:bg-white/10"
+                      ? "whitespace-pre-wrap rounded-br-md bg-emerald-500 text-black"
+                      : m.isError
+                        ? "rounded-tl-md bg-red-500/10 text-red-600 dark:text-red-400"
+                        : "rounded-tl-md bg-gray-100 dark:bg-white/10"
                   }`}
                 >
                   {m.role === "model" ? (
@@ -242,8 +293,24 @@ function DocChat() {
               </div>
             ))}
 
+            {selected && messages.length === 1 && (
+              <div className="flex flex-wrap gap-2 pl-11">
+                {SUGGESTIONS.map((question) => (
+                  <button
+                    key={question}
+                    type="button"
+                    onClick={() => onSubmit({ message: question })}
+                    className={`rounded-full border border-emerald-500/40 px-3 py-1.5 text-sm hover:bg-emerald-500/10 ${focusRing}`}
+                  >
+                    {question}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {isTyping && (
-              <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-white/60">
+              <div className="flex items-center gap-3 text-sm text-gray-500 dark:text-white/60">
+                <BotAvatar />
                 <Loader2 size={16} className="animate-spin" /> Searching the document...
               </div>
             )}
@@ -252,19 +319,21 @@ function DocChat() {
 
           <form
             onSubmit={handleSubmit(onSubmit)}
-            className="flex gap-2 border-t border-gray-200 dark:border-white/10 p-4"
+            className="flex gap-2 border-t border-gray-200 p-3 dark:border-white/10 md:p-4"
           >
             <input
               {...register("message", { required: true })}
               disabled={!selected || isTyping}
+              aria-label="Your question"
+              autoComplete="off"
               placeholder={selected ? "Ask a question about this document" : "Select a document first"}
-              className="flex-1 rounded-xl border border-gray-300 bg-transparent px-4 py-2 outline-none focus:border-emerald-500 dark:border-white/20"
+              className="min-w-0 flex-1 rounded-xl border border-gray-300 bg-transparent px-4 py-2.5 outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 disabled:opacity-60 dark:border-white/20"
             />
             <button
               type="submit"
               disabled={!selected || isTyping}
               aria-label="Send question"
-              className="rounded-xl bg-emerald-500 px-4 text-black hover:bg-emerald-400 disabled:opacity-60"
+              className={`rounded-xl bg-emerald-500 px-4 text-black transition hover:bg-emerald-400 disabled:opacity-60 ${focusRing}`}
             >
               <Send size={18} />
             </button>
