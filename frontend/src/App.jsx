@@ -9,6 +9,7 @@ import Landing from "./pages/Landing";
 import Auth from "./pages/Auth";
 import DocChat from "./pages/DocChat";
 import JobMatch from "./pages/JobMatch";
+import Quiz from "./pages/Quiz";
 
 function Splash() {
   return (
@@ -63,6 +64,7 @@ function App() {
         <Route element={<RequireAuth />}>
           <Route path="/chat" element={<DocChat />} />
           <Route path="/job-match" element={<JobMatch />} />
+          <Route path="/quiz" element={<Quiz />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,6 +1,4 @@
-@import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
 
 .counter {
   font-size: 16px;

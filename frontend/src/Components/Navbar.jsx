@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from "react-redux";
 import {
   FileText,
   LogOut,
+   GraduationCap,
   MessageSquare,
   Target,
   Menu,
@@ -58,6 +59,7 @@ const iconButton =
 const appLinks = [
   { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/job-match", label: "Job match", icon: Target },
+    { to: "/quiz", label: "Quiz", icon: GraduationCap },
 ];
 
 /* ---------- component ---------- */

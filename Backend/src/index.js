@@ -15,6 +15,7 @@ const authRouter = require("./routes/userAuth");
 const documentRouter = require("./routes/documentRoute");
 const chatRouter = require("./routes/chatRoute");
 const jobMatchRouter = require("./routes/jobMatchRoute");
+const quizRouter = require("./routes/quizRoute");
 
 
 
@@ -64,6 +65,7 @@ const registerLimiter = limiter(60 * 60 * 1000, 30, "Too many sign-ups from this
 const uploadLimiter = limiter(60 * 60 * 1000, 20, "Too many uploads, please try again later.");
 const chatLimiter = limiter(60 * 1000, 20, "Too many questions, please slow down.");
 const jobMatchLimiter = limiter(60 * 1000, 5, "Too many comparisons, please wait a minute.");
+const quizLimiter = limiter(60 * 1000, 5, "Too many quizzes, please wait a minute.");
 
 app.use("/user/login", loginLimiter);
 app.use("/user/register", registerLimiter);
@@ -71,6 +73,9 @@ app.use("/document/upload", uploadLimiter);
 app.use("/chat", chatLimiter);
 app.use("/job-match", jobMatchLimiter);
 app.use("/job-match", jobMatchRouter);
+app.use("/quiz", quizLimiter);
+app.use("/quiz", quizRouter);
+
 
 app.use("/user", authRouter);
 app.use("/document", documentRouter);
