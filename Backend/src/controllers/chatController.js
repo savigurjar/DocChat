@@ -1,12 +1,13 @@
 const { GoogleGenAI } = require("@google/genai");
 const Document = require("../models/document");
 const Chunk = require("../models/chunk");
+const Conversation = require("../models/conversation");
 const { embedTexts } = require("../utils/embed");
 const { topK } = require("../utils/retrieve");
 const { generateWithRetry } = require("../utils/generateWithRetry");
+const { HISTORY_LIMIT, MAX_MESSAGES, toModelHistory } = require("../utils/history");
 
 const TOP_K = 5;
-const HISTORY_LIMIT = 6; // last 6 messages keep the prompt small
 
 const buildSystemInstruction = (filename) => `
 You are a helpful assistant for one document: "${filename}".
@@ -22,7 +23,7 @@ You are a helpful assistant for one document: "${filename}".
 const chatWithDocument = async (req, res) => {
   try {
     const { documentId } = req.params;
-    const { question, history = [] } = req.body;
+    const { question } = req.body;
 
     if (!question || !question.trim()) {
       return res.status(400).json({ message: "Question is required" });
@@ -47,10 +48,11 @@ const chatWithDocument = async (req, res) => {
 
     const prompt = `CONTEXT:\n${context}\n\nQUESTION:\n${question}`;
 
-    // History keeps the same { role, parts } shape used by Gemini
-    const pastMessages = history
-      .slice(-HISTORY_LIMIT)
-      .filter((m) => m && (m.role === "user" || m.role === "model") && m.parts?.[0]?.text);
+    // The earlier messages come from the saved conversation, not from the browser
+    const conversation = await Conversation.findOne({ userId: req.result._id, documentId: doc._id })
+      .select({ messages: { $slice: -HISTORY_LIMIT } })
+      .lean();
+    const pastMessages = toModelHistory(conversation?.messages);
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_KEY });
 
@@ -74,14 +76,39 @@ const chatWithDocument = async (req, res) => {
     const finishReason = response?.candidates?.[0]?.finishReason;
     if (finishReason && finishReason !== "STOP") console.log("AI finishReason:", finishReason);
 
+    const sources = best.map((c, i) => ({
+      id: i + 1,
+      page: c.page,
+      score: Number(c.score.toFixed(3)),
+      text: c.text.length > 240 ? `${c.text.slice(0, 240)}...` : c.text,
+    }));
+
+    // Save the question and answer. A saving problem must not break the answer itself.
+    if (aiText) {
+      try {
+        await Conversation.updateOne(
+          { userId: req.result._id, documentId: doc._id },
+          {
+            $push: {
+              messages: {
+                $each: [
+                  { role: "user", text: question.trim() },
+                  { role: "model", text: aiText, sources },
+                ],
+                $slice: -MAX_MESSAGES,
+              },
+            },
+          },
+          { upsert: true }
+        );
+      } catch (saveError) {
+        console.error("Could not save conversation:", saveError.message);
+      }
+    }
+
     return res.status(200).json({
       message: aiText || "No response from AI",
-      sources: best.map((c, i) => ({
-        id: i + 1,
-        page: c.page,
-        score: Number(c.score.toFixed(3)),
-        text: c.text.length > 240 ? `${c.text.slice(0, 240)}...` : c.text,
-      })),
+      sources,
     });
   } catch (err) {
     console.error("Chat error:", err);

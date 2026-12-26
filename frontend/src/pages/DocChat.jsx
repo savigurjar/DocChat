@@ -72,6 +72,7 @@ function DocChat() {
   const [selected, setSelected] = useState(null);
   const [messages, setMessages] = useState([WELCOME]);
   const [isTyping, setIsTyping] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const messagesEndRef = useRef(null);
@@ -101,10 +102,43 @@ function DocChat() {
 
   const selectDocument = (doc) => {
     chatIdRef.current += 1;
+    const chatId = chatIdRef.current;
     selectedIdRef.current = doc?._id ?? null;
     setSelected(doc);
     setMessages([WELCOME]);
     setIsTyping(false);
+    setLoadingHistory(false);
+    if (!doc) return;
+
+    // Bring back the saved conversation for this document
+    setLoadingHistory(true);
+    axiosClient
+      .get(`/chat/${doc._id}/history`)
+      .then(({ data }) => {
+        if (chatId !== chatIdRef.current) return;
+        if (data.messages.length > 0) setMessages([WELCOME, ...data.messages]);
+      })
+      .catch((err) => console.error("Failed to load the conversation", err)) // the chat still works without it
+      .finally(() => {
+        if (chatId === chatIdRef.current) setLoadingHistory(false);
+      });
+  };
+
+  // New chat: delete the saved conversation, then start from the welcome message
+  const startNewChat = async () => {
+    if (!selected) return;
+
+    try {
+      await axiosClient.delete(`/chat/${selected._id}/history`);
+      chatIdRef.current += 1;
+      setMessages([WELCOME]);
+      setIsTyping(false);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        { role: "model", isError: true, parts: [{ text: "Could not start a new chat. Please try again." }] },
+      ]);
+    }
   };
 
   const handleUpload = async (e) => {
@@ -148,7 +182,6 @@ function DocChat() {
     if (!selected) return;
 
     const userMsg = { role: "user", parts: [{ text: data.message }] };
-    const history = messages.filter((m) => m !== WELCOME && !m.isError);
     const chatId = chatIdRef.current;
 
     setMessages((prev) => [...prev, userMsg]);
@@ -158,7 +191,6 @@ function DocChat() {
     try {
       const response = await axiosClient.post(`/chat/${selected._id}`, {
         question: data.message,
-        history,
       });
 
       if (chatId !== chatIdRef.current) return;
@@ -262,8 +294,9 @@ function DocChat() {
             {selected && messages.length > 1 && (
               <button
                 type="button"
-                onClick={() => selectDocument(selected)}
-                className={`flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50 dark:border-white/20 dark:hover:bg-white/10 ${focusRing}`}
+                onClick={startNewChat}
+                disabled={isTyping}
+                className={`flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50 disabled:opacity-60 dark:border-white/20 dark:hover:bg-white/10 ${focusRing}`}
               >
                 <Plus size={16} /> New chat
               </button>
@@ -293,7 +326,7 @@ function DocChat() {
               </div>
             ))}
 
-            {selected && messages.length === 1 && (
+            {selected && !loadingHistory && messages.length === 1 && (
               <div className="flex flex-wrap gap-2 pl-11">
                 {SUGGESTIONS.map((question) => (
                   <button
@@ -305,6 +338,12 @@ function DocChat() {
                     {question}
                   </button>
                 ))}
+              </div>
+            )}
+
+            {loadingHistory && (
+              <div role="status" className="flex items-center gap-2 pl-11 text-sm text-gray-500 dark:text-white/60">
+                <Loader2 size={16} className="animate-spin" /> Loading your conversation...
               </div>
             )}
 
@@ -323,7 +362,7 @@ function DocChat() {
           >
             <input
               {...register("message", { required: true })}
-              disabled={!selected || isTyping}
+              disabled={!selected || isTyping || loadingHistory}
               aria-label="Your question"
               autoComplete="off"
               placeholder={selected ? "Ask a question about this document" : "Select a document first"}
@@ -331,7 +370,7 @@ function DocChat() {
             />
             <button
               type="submit"
-              disabled={!selected || isTyping}
+              disabled={!selected || isTyping || loadingHistory}
               aria-label="Send question"
               className={`rounded-xl bg-emerald-500 px-4 text-black transition hover:bg-emerald-400 disabled:opacity-60 ${focusRing}`}
             >

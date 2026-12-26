@@ -3,6 +3,7 @@ const Chunk = require("../models/chunk");
 const parseFile = require("../utils/parseFile");
 const chunkText = require("../utils/chunkText");
 const { embedTexts } = require("../utils/embed");
+const Conversation = require("../models/conversation");
 
 const MAX_CHUNKS = 500; // protects the embedding quota
 
@@ -79,7 +80,10 @@ const deleteDocument = async (req, res) => {
     if (!doc) return res.status(404).json({ message: "Document not found" });
 
     await Chunk.deleteMany({ documentId: doc._id });
+    await Chunk.deleteMany({ documentId: doc._id });
+    await Conversation.deleteMany({ documentId: doc._id });
     await doc.deleteOne();
+    
 
     res.status(200).json({ message: "Document deleted" });
   } catch (err) {
