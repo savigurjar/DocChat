@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { Send, Upload, FileText, Trash2, Loader2, ChevronDown, Plus } from "lucide-react";
 import axiosClient from "../utils/axiosClient";
+import { streamChat } from "../utils/streamChat";
 import ReactMarkdown from "react-markdown";
 
 const WELCOME = {
@@ -80,6 +81,7 @@ function DocChat() {
   const selectedIdRef = useRef(null);
   // Changes whenever the chat is reset, so late replies are ignored
   const chatIdRef = useRef(0);
+  const abortRef = useRef(null); // cancels the answer that is being written
 
   const { register, handleSubmit, reset } = useForm();
 
@@ -97,10 +99,15 @@ function DocChat() {
   }, []);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    // "auto" while an answer is being written, because smooth scrolling lags behind fast updates
+    messagesEndRef.current?.scrollIntoView({ behavior: isTyping ? "auto" : "smooth" });
   }, [messages, isTyping]);
 
+  // Stop an unfinished answer if the page is closed
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   const selectDocument = (doc) => {
+    abortRef.current?.abort();
     chatIdRef.current += 1;
     const chatId = chatIdRef.current;
     selectedIdRef.current = doc?._id ?? null;
@@ -130,6 +137,7 @@ function DocChat() {
 
     try {
       await axiosClient.delete(`/chat/${selected._id}/history`);
+      abortRef.current?.abort();
       chatIdRef.current += 1;
       setMessages([WELCOME]);
       setIsTyping(false);
@@ -183,27 +191,65 @@ function DocChat() {
 
     const userMsg = { role: "user", parts: [{ text: data.message }] };
     const chatId = chatIdRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     setMessages((prev) => [...prev, userMsg]);
     reset();
     setIsTyping(true);
 
+    let sources;
+    let started = false; // true once the first piece of the answer has arrived
+    let finished = false; // true once the server said "done" or "error"
+
+    // Adds a new piece of text to the answer that is being written
+    const addText = (text) => {
+      if (!started) {
+        started = true;
+        setMessages((prev) => [...prev, { role: "model", streaming: true, parts: [{ text }], sources }]);
+        return;
+      }
+      setMessages((prev) =>
+        prev.map((m, i) =>
+          i === prev.length - 1 && m.streaming ? { ...m, parts: [{ text: m.parts[0].text + text }] } : m
+        )
+      );
+    };
+
+    const showError = (text) =>
+      setMessages((prev) => [
+        ...prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)),
+        { role: "model", isError: true, parts: [{ text }] },
+      ]);
+
     try {
-      const response = await axiosClient.post(`/chat/${selected._id}`, {
-        question: data.message,
+      await streamChat(selected._id, data.message, {
+        signal: controller.signal,
+        onEvent: (event) => {
+          if (chatId !== chatIdRef.current) return;
+
+          if (event.type === "sources") {
+            sources = event.sources;
+          } else if (event.type === "token") {
+            addText(event.text);
+          } else if (event.type === "done") {
+            finished = true;
+            setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
+          } else if (event.type === "error") {
+            finished = true;
+            showError(event.message);
+          }
+        },
       });
 
-      if (chatId !== chatIdRef.current) return;
-      setMessages((prev) => [
-        ...prev,
-        { role: "model", parts: [{ text: response.data.message }], sources: response.data.sources },
-      ]);
+      if (chatId === chatIdRef.current && !finished) showError("The connection was interrupted. Please try again.");
     } catch (err) {
-      if (chatId !== chatIdRef.current) return;
-      setMessages((prev) => [
-        ...prev,
-        { role: "model", isError: true, parts: [{ text: err.response?.data?.message || "Something went wrong. Please try again." }] },
-      ]);
+      if (err.name === "AbortError" || chatId !== chatIdRef.current) return;
+      showError(
+        err instanceof TypeError
+          ? "Could not reach the server. Check your connection and try again."
+          : err.message || "Something went wrong. Please try again."
+      );
     } finally {
       if (chatId === chatIdRef.current) setIsTyping(false);
     }
@@ -303,7 +349,7 @@ function DocChat() {
             )}
           </div>
 
-          <div aria-live="polite" className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 md:p-6">
+          <div aria-live="polite" aria-busy={isTyping} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 md:p-6">
             {messages.map((m, i) => (
               <div key={i} className={`flex gap-3 ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                 {m.role === "model" && <BotAvatar />}
@@ -320,6 +366,9 @@ function DocChat() {
                     <ReactMarkdown components={markdownComponents}>{m.parts[0].text}</ReactMarkdown>
                   ) : (
                     m.parts[0].text
+                  )}
+                  {m.streaming && (
+                    <span aria-hidden="true" className="mt-1 block h-1.5 w-8 animate-pulse rounded-full bg-emerald-500" />
                   )}
                   {m.role === "model" && <SourceList sources={m.sources} />}
                 </div>
@@ -347,7 +396,7 @@ function DocChat() {
               </div>
             )}
 
-            {isTyping && (
+            {isTyping && !messages[messages.length - 1]?.streaming && (
               <div className="flex items-center gap-3 text-sm text-gray-500 dark:text-white/60">
                 <BotAvatar />
                 <Loader2 size={16} className="animate-spin" /> Searching the document...
