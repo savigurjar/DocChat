@@ -1,4 +1,6 @@
 require("dotenv").config();
+const path = require("path");
+const fs = require("fs");
 const express = require("express");
 const app = express();
 const cors = require("cors");
@@ -42,8 +44,12 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(express.urlencoded({ extended: true }));
 
+// Everything the API offers lives under /api, so it never collides with the page addresses
+// of the frontend (/chat, /quiz, /job-match ...)
+const api = express.Router();
+
 // Health check
-app.get("/", (req, res) => {
+api.get("/", (req, res) => {
   res.json({ activeStatus: true, error: false });
 });
 
@@ -67,19 +73,47 @@ const chatLimiter = limiter(60 * 1000, 20, "Too many questions, please slow down
 const jobMatchLimiter = limiter(60 * 1000, 5, "Too many comparisons, please wait a minute.");
 const quizLimiter = limiter(60 * 1000, 5, "Too many quizzes, please wait a minute.");
 
-app.use("/user/login", loginLimiter);
-app.use("/user/register", registerLimiter);
-app.use("/document/upload", uploadLimiter);
-app.use("/chat", chatLimiter);
-app.use("/job-match", jobMatchLimiter);
-app.use("/job-match", jobMatchRouter);
-app.use("/quiz", quizLimiter);
-app.use("/quiz", quizRouter);
+api.use("/user/login", loginLimiter);
+api.use("/user/register", registerLimiter);
+api.use("/document/upload", uploadLimiter);
+api.use("/chat", chatLimiter);
+api.use("/job-match", jobMatchLimiter);
+api.use("/job-match", jobMatchRouter);
+api.use("/quiz", quizLimiter);
+api.use("/quiz", quizRouter);
 
+api.use("/user", authRouter);
+api.use("/document", documentRouter);
+api.use("/chat", chatRouter);
 
-app.use("/user", authRouter);
-app.use("/document", documentRouter);
-app.use("/chat", chatRouter);
+// Unknown API route (JSON)
+api.use((req, res) => {
+  res.status(404).json({
+    error: true,
+    message: `Route ${req.method} ${req.path} not found`,
+  });
+});
+
+app.use("/api", api);
+
+// Frontend: when the app has been built (frontend/dist), this server also serves the pages.
+// Same address for pages and API means the login cookie is first-party and works in every browser.
+const distPath = path.join(__dirname, "../../frontend/dist");
+
+if (fs.existsSync(path.join(distPath, "index.html"))) {
+  // Built files have a hash in their name, so browsers may keep them for a long time
+  app.use("/assets", express.static(path.join(distPath, "assets"), { immutable: true, maxAge: "1y" }));
+  app.use(express.static(distPath, { index: false }));
+
+  // Any other page address (/chat, /quiz, a refresh on /job-match ...) gets the app, which then shows the right page.
+  // A missing file (an old /assets/....js from before a redeploy) must stay a real 404, not turn into a page.
+  app.use((req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return next();
+    if (req.path.startsWith("/assets/") || path.extname(req.path)) return next();
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(distPath, "index.html"));
+  });
+}
 
 // 404 fallback (JSON)
 app.use((req, res) => {
